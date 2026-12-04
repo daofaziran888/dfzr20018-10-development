@@ -22,10 +22,30 @@ class ActionResult(BaseModel):
 
 
 class EntryPayload(BaseModel):
+    model_config = {"extra": "allow"}
+
     values: dict[str, Any] = Field(default_factory=dict)
     remark: str | None = None
 
+    def merged_values(self) -> dict[str, Any]:
+        """允许把字段直接放在请求体顶层，与 values 合并。"""
+        merged = dict(self.values)
+        for key, value in (self.model_extra or {}).items():
+            merged.setdefault(key, value)
+        return merged
+
 
 class ActionPayload(BaseModel):
+    model_config = {"extra": "allow"}
+
     action: str
+    values: dict[str, Any] = Field(default_factory=dict)
     remark: str | None = None
+
+    def merged_values(self) -> dict[str, Any]:
+        merged = dict(self.values)
+        for key, value in (self.model_extra or {}).items():
+            merged.setdefault(key, value)
+        if self.remark:
+            merged.setdefault("备注说明", self.remark)
+        return merged

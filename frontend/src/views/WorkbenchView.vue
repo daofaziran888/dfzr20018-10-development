@@ -73,14 +73,36 @@
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
       <form class="modal" @submit.prevent="submitCreate">
         <h3>登记{{ meta.entity }}</h3>
-        <label v-for="field in meta.fields" :key="field" class="create-field">
+        <label v-for="field in createFields" :key="field" class="create-field">
           <span>{{ field }}</span>
           <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="meta.fields.slice(0, 3).includes(field)" />
+        </label>
+        <label v-if="meta.createModes" class="create-field">
+          <span>登记方式</span>
+          <select v-model="createValues['登记方式']" data-testid="create-登记方式">
+            <option v-for="mode in meta.createModes" :key="mode" :value="mode === '普通加工' ? '' : mode">{{ mode }}</option>
+          </select>
         </label>
         <div class="page-actions">
           <button class="btn" type="button" @click="showCreate = false">取消</button>
           <button class="btn primary" data-testid="submit-create" type="submit" :disabled="creating">
             {{ creating ? '提交中…' : '确认登记' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <div v-if="pendingAction" class="modal-backdrop" data-testid="action-modal">
+      <form class="modal" @submit.prevent="submitAction">
+        <h3>{{ pendingAction.action }} · {{ pendingAction.row.登记编号 ?? pendingAction.row.id }}</h3>
+        <label v-for="field in pendingAction.fields" :key="field" class="create-field">
+          <span>{{ field }}</span>
+          <input v-model="actionValues[field]" :data-testid="`action-field-${field}`" />
+        </label>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="pendingAction = null">取消</button>
+          <button class="btn primary" data-testid="submit-action" type="submit" :disabled="acting">
+            {{ acting ? '提交中…' : '确认办理' }}
           </button>
         </div>
       </form>
@@ -115,6 +137,10 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const pendingAction = ref<{ action: string; row: EntryRow; fields: string[] } | null>(null)
+const actionValues = ref<Record<string, string>>({})
+const acting = ref(false)
+const createFields = computed(() => [...meta.fields, ...(meta.extraFields ?? [])])
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -145,7 +171,7 @@ async function exportRows() {
 }
 
 function openCreate() {
-  createValues.value = Object.fromEntries(meta.fields.map((field) => [field, '']))
+  createValues.value = Object.fromEntries(createFields.value.map((field) => [field, '']))
   errorMessage.value = ''
   showCreate.value = true
 }
@@ -166,10 +192,36 @@ async function submitCreate() {
 }
 
 async function runAction(action: string, row: EntryRow) {
+  const fields = meta.actionFields?.[action] ?? []
+  if (fields.length) {
+    actionValues.value = Object.fromEntries(fields.map((field) => [field, '']))
+    pendingAction.value = { action, row, fields }
+    errorMessage.value = ''
+    return
+  }
+  await applyActionFor(action, Number(row.id), {})
+}
+
+async function submitAction() {
+  if (!pendingAction.value) return
+  acting.value = true
+  try {
+    await applyActionFor(
+      pendingAction.value.action,
+      Number(pendingAction.value.row.id),
+      { ...actionValues.value },
+    )
+  } finally {
+    acting.value = false
+  }
+}
+
+async function applyActionFor(action: string, id: number, values: Record<string, string>) {
   errorMessage.value = ''
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
+    const result = await applyAction(meta.key, id, action, values)
     if (!result.ok) throw new Error(result.message)
+    pendingAction.value = null
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'

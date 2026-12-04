@@ -29,7 +29,17 @@ _CROSS_REFS: dict[str, dict[str, str]] = {
     "shipment": {"关联订单": "purchase", "关联仓储批次": "warehouse"},
     "return_order": {"关联发运单": "shipment", "关联订单": "purchase"},
     "annual_output": {"关联采收批次": "harvest", "关联地块": "plot"},
+    "fresh_receipt": {"关联采收批次": "harvest"},
+    "fresh_supplement": {
+        "关联采收批次": "harvest",
+        "关联加工记录": "processing",
+        "关联鲜料撤销回执": "fresh_receipt",
+    },
 }
+
+# Modules that are intentionally outside the 18 headline business modules but
+# still participate in the withdrawal workflow; they are seeded empty.
+_WORKFLOW_MODULES = ["fresh_receipt", "fresh_supplement"]
 
 
 class Store:
@@ -46,24 +56,33 @@ class Store:
                 [
                     (name, json.dumps(rows, ensure_ascii=False))
                     for name, rows in SEED_ROWS.items()
-                ],
+                ]
+                + [(name, "[]") for name in _WORKFLOW_MODULES],
             )
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
 
     @contextmanager
-    def edit(self, module):
+    def edit(self, *modules):
+        """Open a write transaction spanning one or more modules.
+
+        The records of every named module are loaded up front and written back
+        together when the block exits, so a business action can update a
+        downstream receipt without leaving a half-written chain behind.
+        """
+        modules = tuple(dict.fromkeys(modules))
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            snapshot = {module: self.read(db, module) for module in modules}
+            token = self.active.set((db, snapshot))
             try:
                 yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+                for module in modules:
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(snapshot[module], ensure_ascii=False), module),
+                    )
             finally:
                 self.active.reset(token)
 
@@ -75,13 +94,15 @@ class Store:
         return json.loads(row[0]) if row else []
 
     def module_names(self):
-        return sorted(SEED_ROWS)
+        return sorted([*SEED_ROWS, *_WORKFLOW_MODULES])
 
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, snapshot = active
+            if module in snapshot:
+                return snapshot[module]
+            return self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)
 

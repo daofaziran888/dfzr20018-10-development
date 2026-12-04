@@ -32,8 +32,9 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  values: Record<string, string> = {},
 ): Promise<ActionResult> {
-  return await postJson(`/api/${key}/${id}/actions`, { action })
+  return await postJson(`/api/${key}/${id}/actions`, { action, values })
 }
 
 export async function downloadEntries(
@@ -96,8 +97,7 @@ export async function traceEntryChain(
 
 /** 全链路完整性校验：检查所有三条业务链路的跨模块引用是否都有效 */
 export async function checkChains(): Promise<{
-  [variety: string]: { entries: number; errors: string[]; status: string }
-  _summary: { total_chains: number; total_errors: number; all_valid: boolean }
+  [variety: string]: { entries: number; errors: string[]; status: string } | { total_chains: number; total_errors: number; all_valid: boolean }
 }> {
   return await fetchJson('/api/chains/check')
 }

@@ -19,6 +19,12 @@ export type ModuleMeta = {
   actionTargets: Record<string, string>
   hold?: { action: string; source: string; match_field: string; source_status: string; message: string } | null
   metrics: string[]
+  /** 动作需要随附的办理字段；为空表示直接提交动作即可。 */
+  actionFields?: Record<string, string[]>
+  /** 登记时需要额外录入、但不在列表展示的字段。 */
+  extraFields?: string[]
+  /** 有值时登记弹窗显示「登记方式」下拉，空字符串表示普通登记。 */
+  createModes?: string[]
 }
 
 export type PageResult = {
